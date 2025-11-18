@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Транскрибация речи в реальном времени</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 40px;
+            max-width: 800px;
+            width: 100%;
+        }
+        
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+            text-align: center;
+            font-size: 28px;
+        }
+        
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        
+        button {
+            padding: 15px 30px;
+            font-size: 16px;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        #startBtn {
+            background: #4CAF50;
+            color: white;
+        }
+        
+        #startBtn:hover:not(:disabled) {
+            background: #45a049;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(76, 175, 80, 0.4);
+        }
+        
+        #stopBtn {
+            background: #f44336;
+            color: white;
+        }
+        
+        #stopBtn:hover:not(:disabled) {
+            background: #da190b;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(244, 67, 54, 0.4);
+        }
+        
+        #clearBtn {
+            background: #ff9800;
+            color: white;
+        }
+
+        #clearBtn:hover {
+            background: #e68900;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(255, 152, 0, 0.4);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .status {
+            text-align: center;
+            margin-bottom: 20px;
+            font-size: 14px;
+            min-height: 20px;
+        }
+
+        .recording {
+            color: #f44336;
+            font-weight: bold;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .idle {
+            color: #666;
+        }
+
+        #transcription {
+            background: #f5f5f5;
+            border: 2px solid #ddd;
+            border-radius: 10px;
+            padding: 20px;
+            min-height: 200px;
+            max-height: 400px;
+            overflow-y: auto;
+            font-size: 16px;
+            line-height: 1.6;
+            color: #333;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+
+        #transcription:empty::before {
+            content: 'Текст транскрибации появится здесь...';
+            color: #999;
+            font-style: italic;
+        }
+
+        .error {
+            background: #ffebee;
+            color: #c62828;
+            padding: 15px;
+            border-radius: 10px;
+            margin-top: 20px;
+            display: none;
+        }
+
+        .instructions {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            font-size: 14px;
+            color: #1565c0;
+        }
+
+        .instructions ul {
+            margin-left: 20px;
+            margin-top: 10px;
+        }
+
+        .instructions li {
+            margin-bottom: 5px;
+        }
+
+        .info {
+            background: #fff3e0;
+            padding: 15px;
+            border-radius: 10px;
+            margin-top: 20px;
+            font-size: 13px;
+            color: #e65100;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎤 Транскрибация речи в реальном времени</h1>
+
+        <div class="instructions">
+            <strong>Инструкция:</strong>
+            <ul>
+                <li>Нажмите "Начать запись" и разрешите доступ к микрофону</li>
+                <li>Говорите в микрофон на русском языке</li>
+                <li>Текст будет появляться в реальном времени</li>
+                <li>Нажмите "Остановить запись" для завершения</li>
+                <li>Используйте "Очистить" для удаления текста</li>
+            </ul>
+        </div>
+
+        <div class="controls">
+            <button id="startBtn">Начать запись</button>
+            <button id="stopBtn" disabled>Остановить запись</button>
+            <button id="clearBtn">Очистить</button>
+        </div>
+
+        <div class="status" id="status">
+            <span class="idle">Готов к работе</span>
+        </div>
+
+        <div id="transcription"></div>
+
+        <div class="error" id="error"></div>
+
+        <div class="info">
+            <strong>ℹ️ Технология:</strong> Используется Web Speech API от Google (встроенная в браузер).
+            Распознавание происходит полностью в браузере через облачный сервис Google.
+            Работает только в Chrome, Edge и Safari.
+        </div>
+    </div>
+
+    <script>
+        let recognition;
+        let isRecording = false;
+
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const status = document.getElementById('status');
+        const transcription = document.getElementById('transcription');
+        const errorDiv = document.getElementById('error');
+
+        function updateStatus(message, className) {
+            status.innerHTML = `<span class="${className}">${message}</span>`;
+        }
+
+        function showError(message) {
+            errorDiv.textContent = message;
+            errorDiv.style.display = 'block';
+            setTimeout(() => {
+                errorDiv.style.display = 'none';
+            }, 5000);
+        }
+
+        // Проверяем поддержку Web Speech API
+        if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+            showError('❌ Ваш браузер не поддерживает распознавание речи. Используйте Chrome, Edge или Safari.');
+            startBtn.disabled = true;
+        } else {
+            // Инициализируем распознавание речи
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            recognition = new SpeechRecognition();
+
+            // Настройки распознавания
+            recognition.lang = 'ru-RU';  // Русский язык
+            recognition.continuous = true;  // Непрерывное распознавание
+            recognition.interimResults = true;  // Промежуточные результаты
+            recognition.maxAlternatives = 1;
+
+            let finalTranscript = '';
+
+            recognition.onstart = () => {
+                isRecording = true;
+                updateStatus('● Запись... Говорите в микрофон', 'recording');
+                startBtn.disabled = true;
+                stopBtn.disabled = false;
+            };
+
+            recognition.onresult = (event) => {
+                let interimTranscript = '';
+
+                for (let i = event.resultIndex; i < event.results.length; i++) {
+                    const transcript = event.results[i][0].transcript;
+
+                    if (event.results[i].isFinal) {
+                        finalTranscript += transcript + ' ';
+                    } else {
+                        interimTranscript += transcript;
+                    }
+                }
+
+                // Отображаем финальный текст + временный текст (серым)
+                if (interimTranscript) {
+                    transcription.innerHTML = finalTranscript + '<span style="color: #999;">' + interimTranscript + '</span>';
+                } else {
+                    transcription.textContent = finalTranscript;
+                }
+            };
+
+            recognition.onerror = (event) => {
+                console.error('Ошибка распознавания:', event.error);
+
+                if (event.error === 'no-speech') {
+                    showError('⚠️ Речь не обнаружена. Попробуйте говорить громче.');
+                } else if (event.error === 'audio-capture') {
+                    showError('❌ Микрофон не найден. Проверьте подключение.');
+                } else if (event.error === 'not-allowed') {
+                    showError('❌ Доступ к микрофону запрещен. Разрешите доступ в настройках браузера.');
+                } else if (event.error === 'network') {
+                    showError('❌ Ошибка сети. Проверьте подключение к интернету.');
+                } else {
+                    showError('❌ Ошибка: ' + event.error);
+                }
+            };
+
+            recognition.onend = () => {
+                isRecording = false;
+                updateStatus('Готов к работе', 'idle');
+                startBtn.disabled = false;
+                stopBtn.disabled = true;
+            };
+
+            startBtn.addEventListener('click', () => {
+                try {
+                    // Сохраняем существующий текст
+                    finalTranscript = transcription.textContent || '';
+                    recognition.start();
+                } catch (error) {
+                    showError('Ошибка запуска: ' + error.message);
+                }
+            });
+
+            stopBtn.addEventListener('click', () => {
+                if (isRecording) {
+                    recognition.stop();
+                }
+            });
+
+            clearBtn.addEventListener('click', () => {
+                transcription.textContent = '';
+                finalTranscript = '';
+                updateStatus('Текст очищен', 'idle');
+            });
+        }
+    </script>
+</body>
+</html>
